@@ -1,0 +1,23 @@
+{
+  "apiFields": [
+    { "fieldId": "title", "name": "タイトル", "kind": "text", "required": true },
+    { "fieldId": "richBody", "name": "本文", "kind": "richEditorV2", "required": true },
+    {
+      "fieldId": "category", "name": "カテゴリー", "kind": "select",
+      "multipleSelect": false,
+      "selectItems": [
+        { "id": "newsnotice", "value": "お知らせ" },
+        { "id": "storehours", "value": "営業案内" },
+        { "id": "promotions", "value": "キャンペーン" },
+        { "id": "storegoods", "value": "商品紹介" }
+      ],
+      "initialValue": ["newsnotice"]
+    },
+    { "fieldId": "image", "name": "画像", "kind": "media" },
+    { "fieldId": "price", "name": "商品価格（税込）", "kind": "text", "description": "例：3850" },
+    { "fieldId": "volume", "name": "内容量", "kind": "text", "description": "例：100 mL" },
+    { "fieldId": "inStore", "name": "店頭にて販売中", "kind": "boolean" },
+    { "fieldId": "productUrl", "name": "商品ページURL", "kind": "text", "description": "https:// から始まるURL" }
+  ],
+  "customFields": []
+}

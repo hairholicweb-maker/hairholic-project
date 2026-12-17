@@ -24,7 +24,6 @@ export interface MenuItemCMS {
   title: string;
   price: string;
   comment?: string;
-  rank?: number;
   image?: {
     url: string;
     width: number;
@@ -40,14 +39,11 @@ export interface MenuCategoryCMS {
   items: MenuItemCMS[];
 }
 
-export interface RankingCourse {
+export interface FeaturedCourse {
   id: string;
-  rank: number;
   title: string;
   price: string;
   description: string;
-  categoryKey?: string;
-  comment?: string;
   image?: string;
 }
 

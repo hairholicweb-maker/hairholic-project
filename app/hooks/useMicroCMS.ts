@@ -1,13 +1,12 @@
 import { useState, useEffect } from "react";
 import {
-  RankingCourse, StaffMember, SiteSettings,
+  FeaturedCourse, StaffMember, SiteSettings,
   AboutContent, MenuCategoryCMS, AccessInfo,
 } from "../types";
 import { siteSettingsDefault } from "../data/siteSettingsDefault";
 import { aboutDefault } from "../data/aboutDefault";
 import { menuCategoriesCMSDefault } from "../data/menuCategoriesCMS";
 import { accessDefault } from "../data/accessDefault";
-import { rankingCourses as rankingCoursesDefault } from "../data/rankingCourses";
 import { staffMembers as staffMembersDefault } from "../data/staffMembers";
 
 const MICROCMS_API_KEY        = process.env.NEXT_PUBLIC_MICROCMS_API_KEY        || "";
@@ -39,15 +38,11 @@ const isCmsReady = () => !!(MICROCMS_API_KEY && MICROCMS_SERVICE_DOMAIN);
 //   categoryKey, categoryTitle, order(number)
 //   items: repeater → title, price, comment?, image?(media)
 //
-// [ranking] リスト型 ─ ランキング（1〜3位）
-//   rank(number), title, price, description
-//   categoryKey?, comment?, image?(media)
 // ─────────────────────────────────────────────────────────────
 
 // モジュールレベルキャッシュ（同一エンドポイントへのリクエストを1回に抑える）
 let _topPagePromise: Promise<Record<string, unknown>> | null = null;
 let _menuPromise:    Promise<any[]>                   | null = null;
-let _rankingPromise: Promise<any[]>                   | null = null;
 let _pickupPromise:  Promise<Record<string, unknown>> | null = null;
 
 function fetchTopPage(): Promise<Record<string, unknown>> {
@@ -73,19 +68,6 @@ function fetchMenuList(): Promise<any[]> {
       .catch(() => []);
   }
   return _menuPromise;
-}
-
-function fetchRankingList(): Promise<any[]> {
-  if (!_rankingPromise) {
-    _rankingPromise = fetch(apiUrl("ranking?orders=rank&limit=10"), { headers: headers() })
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then(data => data.contents ?? [])
-      .catch(() => []);
-  }
-  return _rankingPromise;
 }
 
 // ─── サイト設定 ──────────────────────────────────────────────
@@ -150,7 +132,6 @@ export function useMenuCategoriesCMS() {
           title:   item.title   ?? "",
           price:   np(item.price ?? ""),
           comment: item.comment ?? undefined,
-          rank:    item.rank != null && item.rank !== "" ? Number(item.rank) || undefined : undefined,
           image:   item.image   ?? undefined,
         })),
       }));
@@ -159,38 +140,6 @@ export function useMenuCategoriesCMS() {
   }, []);
 
   return { menuCats };
-}
-
-// ─── ランキングコース ─────────────────────────────────────────
-// エンドポイント: ranking（リスト型）
-// フィールド: rank, title, price, description, categoryKey?, comment?, image?
-export function useRankingCourses() {
-  const [courses, setCourses] = useState<RankingCourse[]>(rankingCoursesDefault);
-  const [loading, setLoading] = useState(!isCmsReady());
-
-  useEffect(() => {
-    if (!isCmsReady()) { setLoading(false); return; }
-    fetchRankingList()
-      .then(contents => {
-        if (contents.length > 0) {
-          const normalized: RankingCourse[] = contents.map((c: any, i: number) => ({
-            id:          c.id          ?? String(i),
-            rank:        c.rank        ?? i + 1,
-            title:       c.title       ?? "",
-            price:       (c.price ?? "").replace(/[\\\/]/g, "¥"),
-            description: c.description ?? "",
-            categoryKey: c.categoryKey ?? undefined,
-            comment:     c.comment     ?? undefined,
-            image:       typeof c.image === "string" ? c.image : c.image?.url ?? undefined,
-          }));
-          setCourses(normalized);
-        }
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
-
-  return { courses, loading };
 }
 
 // ─── pickup API（オブジェクト型 rank1/rank2/rank3 コンテンツ参照） ──
@@ -206,8 +155,8 @@ function fetchPickup(): Promise<Record<string, unknown>> {
   return _pickupPromise;
 }
 
-export function useRankingFromPickup() {
-  const [courses, setCourses] = useState<RankingCourse[]>(rankingCoursesDefault);
+export function useFeaturedCourses() {
+  const [courses, setCourses] = useState<FeaturedCourse[]>([]);
   const [loading, setLoading] = useState(!isCmsReady());
 
   useEffect(() => {
@@ -215,11 +164,10 @@ export function useRankingFromPickup() {
     fetchPickup()
       .then(d => {
         const normalizePrice = (p: string) => p.replace(/[\\\/]/g, "¥");
-        const toItem = (raw: any, rank: number): RankingCourse | null => {
+        const toItem = (raw: any): FeaturedCourse | null => {
           if (!raw || !raw.id) return null;
           return {
             id:          raw.id,
-            rank,
             title:       raw.title       ?? "",
             price:       normalizePrice(raw.price ?? ""),
             description: raw.description ?? "",
@@ -228,53 +176,11 @@ export function useRankingFromPickup() {
                            : raw.image?.url ?? undefined,
           };
         };
-        const ranked = [
-          toItem(d.rank1, 1),
-          toItem(d.rank2, 2),
-          toItem(d.rank3, 3),
-        ].filter((c): c is RankingCourse => c !== null);
+        const featured = [d.rank1, d.rank2, d.rank3]
+          .map(toItem)
+          .filter((course): course is FeaturedCourse => course !== null);
 
-        if (ranked.length > 0) setCourses(ranked);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
-
-  return { courses, loading };
-}
-
-// ─── メニューのrankフィールドからランキングを生成 ───────────────
-// menu API の各アイテムの rank(1〜3) を読んでランキングとして返す
-export function useRankingFromMenu() {
-  const [courses, setCourses] = useState<RankingCourse[]>(rankingCoursesDefault);
-  const [loading, setLoading] = useState(!isCmsReady());
-
-  useEffect(() => {
-    if (!isCmsReady()) { setLoading(false); return; }
-    fetchMenuList()
-      .then(contents => {
-        const ranked: RankingCourse[] = [];
-        contents.forEach((cat: any) => {
-          (cat.items ?? []).forEach((item: any, i: number) => {
-            const r = item.rank != null && item.rank !== "" ? Number(item.rank) || undefined : undefined;
-            if (r && r >= 1 && r <= 3) {
-              ranked.push({
-                id:          `${cat.id ?? cat.categoryKey}-${i}`,
-                rank:        r,
-                title:       item.title   ?? "",
-                price:       (item.price ?? "").replace(/[\\\/]/g, "¥"),
-                description: item.comment ?? "",
-                categoryKey: cat.categoryKey ?? undefined,
-                image:       typeof item.image === "string"
-                               ? item.image
-                               : item.image?.url ?? undefined,
-              });
-            }
-          });
-        });
-        if (ranked.length > 0) {
-          setCourses(ranked.sort((a, b) => a.rank - b.rank));
-        }
+        if (featured.length > 0) setCourses(featured);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -341,4 +247,26 @@ export function useAccess() {
   }, []);
 
   return { access };
+}
+
+export type GalleryImage = { url: string; alt?: string; width?: number; height?: number };
+
+// top-page の複数画像フィールド。管理画面の並び順をそのまま使う。
+export function useGallery() {
+  const [galleryImages, setImages] = useState<GalleryImage[]>([]);
+  useEffect(() => {
+    if (!isCmsReady()) return;
+    fetchTopPage().then(({ gallery_images }) => {
+      if (!Array.isArray(gallery_images)) return;
+      setImages(gallery_images.filter(image =>
+        typeof image?.url === "string" && image.url.startsWith("https://")
+      ));
+    });
+  }, []);
+
+  function discardImage(url: string) {
+    setImages(current => current.filter(image => image.url !== url));
+  }
+
+  return { galleryImages, discardImage };
 }

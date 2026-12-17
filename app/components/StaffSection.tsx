@@ -31,7 +31,7 @@ function StaffCard({ member, index }: { member: StaffMember; index: number }) {
     <div
       ref={cardRef}
       data-staff-card={String(index)}
-      className="staff-card"
+      className="staff-card md:w-[min(360px,calc((100%_-_24px)/2))] lg:w-[calc((100%_-_48px)/3)]"
       style={{ position: "relative", overflow: "hidden", aspectRatio: "3/4" }}
     >
       {/* ポートレート画像 */}
@@ -168,11 +168,7 @@ export default function StaffSection({ staff }: Props) {
         }
       `}</style>
 
-      <div style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-        gap: "4px",
-      }}>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-1 md:flex md:flex-wrap md:justify-center md:gap-6">
         {staff.map((member, i) => (
           <StaffCard key={member.id || i} member={member} index={i} />
         ))}

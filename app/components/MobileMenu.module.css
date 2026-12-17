@@ -1,0 +1,101 @@
+﻿.modal {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+.modal[open] { display: flex; flex-direction: column; }
+.modal::backdrop { background: transparent; }
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top) + clamp(4px, 1.8dvh, 16px)) 5% clamp(4px, 1.8dvh, 16px);
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem;
+}
+.inner {
+  margin: auto;
+  max-width: 48rem;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1rem max(6%, env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom)) max(6%, env(safe-area-inset-left));
+}
+.inner > * { flex-shrink: 0; }
+.link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(10px, 3.5vw, 26px);
+  padding-block: clamp(10px, 2dvh, 23px);
+  min-height: 48px;
+  color: inherit;
+  text-decoration: none;
+}
+.word {
+  overflow: hidden;
+  font-family: var(--font-serif);
+  font-size: clamp(1.85rem, min(10vw, 6.4dvh), 4rem);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: .015em;
+}
+.word span { display: inline-block; }
+.label {
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-size: clamp(.75rem, 2vw, .9rem);
+  letter-spacing: .055em;
+  color: #c9c3b9;
+}
+.reserve {
+  margin-top: clamp(22px, 5dvh, 48px);
+  padding: 1rem 1.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  font-size: .875rem;
+  letter-spacing: .15em;
+}
+@media (max-width: 359px) {
+  .label { grid-column: 1 / -1; text-align: left; margin-top: 3px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .word {
+    transition: transform .38s cubic-bezier(.2,.8,.3,1), color .35s;
+  }
+  .link:is(:active, :focus-visible) .word { color: var(--color-primary); transform: translateX(5px); }
+  @media (hover: hover) {
+    .link:hover .word { color: var(--color-primary); transform: translateX(5px); }
+  }
+  @supports (animation-timeline: view()) {
+    .link {
+      animation: illuminate linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+@keyframes illuminate {
+  from { color: #b89760; }
+  to { color: var(--color-foreground); }
+}

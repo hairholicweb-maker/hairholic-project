@@ -51,7 +51,6 @@
   }
 
   html {
-    scroll-behavior: smooth;
     overflow-x: hidden;
   }
 
@@ -143,27 +142,7 @@
     opacity: 0.6;
   }
 
-  /* ── メニューナビホバー ── */
-  .menu-nav-label {
-    display: inline-block;
-    transition: transform 0.25s ease;
-  }
-  .menu-nav-index {
-    opacity: 0.35;
-    transition: opacity 0.25s ease;
-  }
-  .menu-nav-link {
-    transition: color 0.25s ease;
-  }
-  .menu-nav-link:hover {
-    color: oklch(0.78 0.12 75);
-  }
-  .menu-nav-link:hover .menu-nav-label {
-    transform: translateX(10px);
-  }
-  .menu-nav-link:hover .menu-nav-index {
-    opacity: 1;
-  }
+
 }
 
 /* ─────────────────────────────────────────────────────

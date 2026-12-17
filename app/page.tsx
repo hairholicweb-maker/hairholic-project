@@ -1,57 +1,40 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import News from "./components/News";
+import { useNews } from "./hooks/useNews";
+import AboutMotion from "./components/AboutMotion";
 import RankingCarousel from "./components/RankingCarousel";
 import StaffSection from "./components/StaffSection";
 import FloatingReserveButton from "./components/FloatingReserveButton";
 import {
+  useGallery,
   useStaff,
-  useRankingFromPickup,
+  useFeaturedCourses,
   useSiteSettings,
   useAbout,
   useMenuCategoriesCMS,
   useAccess,
 } from "./hooks/useMicroCMS";
 import gsap from "gsap";
+import { usePageScroll } from "./hooks/usePageScroll";
+import { useMenuAnimation } from "./hooks/useMenuAnimation";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
-// ── Instagram ギャラリー用ダミー画像（Graph API 取得後に差し替え） ──
-const DUMMY_GALLERY_IMAGES: string[] = [
-  "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=600&h=600&fit=crop",
-  "https://images.unsplash.com/photo-1599351507-9efdc63de3b5?w=600&h=600&fit=crop",
-  "https://images.unsplash.com/photo-1622286342621-4bd786c2447c?w=600&h=600&fit=crop",
-  "https://images.unsplash.com/photo-1568702846914-96b305d2aaeb?w=600&h=600&fit=crop",
-  "https://images.unsplash.com/photo-1621605815971-fbc98d665033?w=600&h=600&fit=crop",
-  "https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=600&h=600&fit=crop",
-  "https://images.unsplash.com/photo-1605497788044-5a32c7078486?w=600&h=600&fit=crop",
-  "https://images.unsplash.com/photo-1519345182560-3f2917c472ef?w=600&h=600&fit=crop",
-];
-
-// About テキストを段落・行に分解して JSX 化
-function renderAboutContent(content: string) {
-  const paragraphs = content.split("\n\n").filter(p => p.trim());
-  return paragraphs.map((para, i) => {
-    const lines = para.split("\n").filter(l => l.trim());
-    return (
-      <p key={i} style={{ color: "#c8c8c8", fontSize: "0.95rem", lineHeight: "1.9", margin: 0 }}>
-        {lines.map((line, j) => (
-          <span key={j} data-about-line style={{ display: "block", opacity: 0 }}>{line}</span>
-        ))}
-      </p>
-    );
-  });
-}
+import MobileMenu from "./components/MobileMenu";
+import Gallery from "./components/Gallery";
 
 export default function Page() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [galleryImages] = useState<string[]>(DUMMY_GALLERY_IMAGES);
+  const news = useNews();
+  const { galleryImages, discardImage } = useGallery();
 
   // ── MicroCMS フック ────────────────────────────────────────
   const { settings } = useSiteSettings();
   const { about } = useAbout();
   const { menuCats } = useMenuCategoriesCMS();
-  const { courses } = useRankingFromPickup();
+  const { courses } = useFeaturedCourses();
   const { staff } = useStaff();
   const { access } = useAccess();
 
@@ -63,26 +46,21 @@ export default function Page() {
   const heroButtonRef = useRef<HTMLAnchorElement>(null);
   const scrollIconRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const logoRef = useRef<HTMLAnchorElement>(null);
-  const logoLettersRef = useRef<(HTMLSpanElement | null)[]>([]);
-  const menuOverlayRef = useRef<HTMLDivElement>(null);
-  const menuNavItemsRef = useRef<(HTMLLIElement | null)[]>([]);
-  const menuReserveBtnRef = useRef<HTMLAnchorElement>(null);
-  const mainRef = useRef<HTMLElement>(null);
-  const isMenuMounted = useRef(false);
-  const aboutLineRef = useRef<HTMLDivElement>(null);
-  const aboutTextRef = useRef<HTMLDivElement>(null);
-  const galleryItemRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const galleryGridRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const smoothScrollTo = usePageScroll(headerRef);
+  const pendingSection = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = pendingSection.current;
+    if (mobileMenuOpen || !id) return;
+    const frame = requestAnimationFrame(() => {
+      pendingSection.current = undefined;
+      smoothScrollTo(id);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mobileMenuOpen, smoothScrollTo]);
+  const menuListRef = useMenuAnimation(openKey, smoothScrollTo);
   const backToTopRef = useRef<HTMLButtonElement>(null);
   const heroBgRef = useRef<HTMLDivElement>(null);
-  const pendingScrollRef = useRef<string | null>(null); // メニュー閉鎖後にスクロールするターゲット
-  const aboutObservedRef = useRef(false); // About アニメーション observer 起動済みフラグ
-  const menuScrollYRef = useRef(0); // メニュー開閉時のスクロール位置保存（overflow前に取得）
-  const topLineRef = useRef<HTMLSpanElement>(null);    // ハンバーガー上ライン
-  const bottomLineRef = useRef<HTMLSpanElement>(null); // ハンバーガー下ライン
-  const dotRef = useRef<HTMLSpanElement>(null);         // ハンバーガーゴールドドット
-  const menuGoldLineRef = useRef<HTMLDivElement>(null); // メニュー内ゴールド水平線
 
   useEffect(() => {
     // ─── スクロール位置をスロットル保存（beforeunload だけだとモバイルで不発の場合あり） ────
@@ -105,13 +83,10 @@ export default function Page() {
     try { introPlayed = sessionStorage.getItem('hairholic_intro') === '1'; } catch {}
 
     if (introPlayed) {
-      // scroll-behavior: smooth を一時無効にして即時スクロール復元（smoothだと0→Yのアニメーションが見えてしまう）
       try {
         const y = parseInt(sessionStorage.getItem('hairholic_scroll') || '0', 10);
         if (y > 0) {
-          document.documentElement.style.scrollBehavior = 'auto';
-          window.scrollTo(0, y);
-          document.documentElement.style.scrollBehavior = '';
+          window.scrollTo({ top: y, behavior: "instant" });
         }
       } catch {}
       document.documentElement.style.opacity = ''; // スクロール完了後にページを表示
@@ -209,180 +184,6 @@ export default function Page() {
     };
   }, []);
 
-  // ─── メニュー開閉アニメーション ─────────────────────────────
-  useEffect(() => {
-    if (!isMenuMounted.current) {
-      isMenuMounted.current = true;
-      return;
-    }
-    const logoLetters = logoLettersRef.current.filter((el): el is HTMLSpanElement => el !== null);
-    const navItems = menuNavItemsRef.current.filter((el): el is HTMLLIElement => el !== null);
-    if (menuOverlayRef.current) gsap.killTweensOf(menuOverlayRef.current);
-    if (mainRef.current) gsap.killTweensOf(mainRef.current);
-    if (menuReserveBtnRef.current) gsap.killTweensOf(menuReserveBtnRef.current);
-    if (topLineRef.current) gsap.killTweensOf(topLineRef.current);
-    if (bottomLineRef.current) gsap.killTweensOf(bottomLineRef.current);
-    if (dotRef.current) gsap.killTweensOf(dotRef.current);
-    if (menuGoldLineRef.current) gsap.killTweensOf(menuGoldLineRef.current);
-    gsap.killTweensOf(logoLetters);
-    gsap.killTweensOf(navItems);
-
-    if (mobileMenuOpen) {
-      // スクロールロックは onClick で既に同期適用済み。ここでは GSAP アニメーションのみ。
-      const sw = window.innerWidth - document.documentElement.clientWidth;
-      if (sw > 0) {
-        document.body.style.paddingRight = `${sw}px`;
-        const headerEl = document.querySelector("header") as HTMLElement | null;
-        if (headerEl) headerEl.style.paddingRight = `${sw}px`;
-      }
-
-      // ── アイコンアニメーション（Open → ×）──
-      // 上ライン中心(18,13.5) → ボタン中心(18,18)へ y+4.5 移動しながら45°回転
-      if (topLineRef.current) {
-        gsap.to(topLineRef.current, { rotation: 45, y: 4.5, scaleX: 1.2, transformOrigin: "center center", duration: 0.45, ease: "power2.inOut" });
-      }
-      // 下ライン中心(18,22.5) → ボタン中心(18,18)へ y-4.5 移動しながら-45°回転
-      if (bottomLineRef.current) {
-        gsap.to(bottomLineRef.current, { rotation: -45, y: -4.5, scaleX: 1.2, transformOrigin: "center center", duration: 0.45, ease: "power2.inOut" });
-      }
-
-      // ── オーバーレイ：クリップパスで右上から展開 ──
-      if (menuOverlayRef.current) {
-        gsap.set(menuOverlayRef.current, { pointerEvents: "auto" });
-        gsap.fromTo(menuOverlayRef.current,
-          { clipPath: "circle(0% at 95% 5%)" },
-          { clipPath: "circle(150% at 95% 5%)", duration: 0.65, ease: "power3.inOut" }
-        );
-      }
-
-      // ── ロゴ中央移動 ──
-      if (logoRef.current) {
-        const navEl = logoRef.current.closest("nav") as HTMLElement;
-        if (navEl) {
-          const navRect = navEl.getBoundingClientRect();
-          const logoRect = logoRef.current.getBoundingClientRect();
-          const offset = (navRect.left + navRect.width / 2) - (logoRect.left + logoRect.width / 2);
-          if (logoLetters.length > 0) {
-            gsap.to(logoLetters, {
-              x: offset,
-              stagger: { each: 0.05, from: "end" },
-              duration: 0.2,
-              ease: "power2.out",
-              delay: 0.05,
-            });
-          }
-        }
-      }
-
-      // ── メイン右シフト（デスクトップ）──
-      if (mainRef.current && window.innerWidth >= 1024) {
-        gsap.to(mainRef.current, { x: 50, duration: 0.35, ease: "power2.out" });
-      }
-
-      // ── ゴールドライン（左→右）──
-      if (menuGoldLineRef.current) {
-        gsap.fromTo(menuGoldLineRef.current,
-          { scaleX: 0 },
-          { scaleX: 1, duration: 0.45, ease: "power2.inOut", delay: 0.3 }
-        );
-      }
-
-      // ── ナビアイテム ──
-      if (navItems.length > 0) {
-        gsap.fromTo(navItems,
-          { x: 40, opacity: 0 },
-          { x: 0, opacity: 1, stagger: 0.06, duration: 0.3, ease: "power2.out", delay: 0.35 }
-        );
-      }
-
-      // ── 予約ボタン ──
-      if (menuReserveBtnRef.current) {
-        gsap.fromTo(menuReserveBtnRef.current,
-          { opacity: 0, y: 8 },
-          { opacity: 1, y: 0, duration: 0.25, ease: "power2.out", delay: 0.65 }
-        );
-      }
-
-    } else {
-      // ── アイコンリセット（Close → ハンバーガー）──
-      if (topLineRef.current) {
-        gsap.to(topLineRef.current, { rotation: 0, y: 0, scaleX: 1, transformOrigin: "center center", duration: 0.4, ease: "power2.inOut" });
-      }
-      if (bottomLineRef.current) {
-        gsap.to(bottomLineRef.current, { rotation: 0, y: 0, scaleX: 1, transformOrigin: "center center", duration: 0.4, ease: "power2.inOut" });
-      }
-
-      // ── 予約ボタン ──
-      if (menuReserveBtnRef.current) {
-        gsap.to(menuReserveBtnRef.current, { opacity: 0, y: 8, duration: 0.18, ease: "power2.in" });
-      }
-
-      // ── ナビアイテム ──
-      if (navItems.length > 0) {
-        gsap.to(navItems, {
-          x: 40, opacity: 0,
-          stagger: { each: 0.05, from: "end" },
-          duration: 0.2,
-          ease: "power2.in",
-        });
-      }
-
-      // ── ゴールドライン ──
-      if (menuGoldLineRef.current) {
-        gsap.to(menuGoldLineRef.current, { scaleX: 0, duration: 0.25, ease: "power2.in" });
-      }
-
-      // ── ロゴ戻す ──
-      if (logoLetters.length > 0) {
-        gsap.to(logoLetters, {
-          x: 0,
-          stagger: { each: 0.05, from: "start" },
-          duration: 0.2,
-          ease: "power2.out",
-          delay: 0.1,
-          clearProps: "transform",
-        });
-      }
-
-      // ── メイン戻す（デスクトップ）──
-      if (mainRef.current && window.innerWidth >= 1024) {
-        gsap.to(mainRef.current, { x: 0, duration: 0.3, ease: "power2.out", delay: 0.1, clearProps: "transform" });
-      }
-
-      // ── クリップパス縮小 → スクロール復元 ──
-      if (menuOverlayRef.current) {
-        gsap.to(menuOverlayRef.current, {
-          clipPath: "circle(0% at 95% 5%)",
-          duration: 0.5,
-          ease: "power3.inOut",
-          delay: 0.15,
-          onComplete: () => {
-            if (menuOverlayRef.current) gsap.set(menuOverlayRef.current, { pointerEvents: "none" });
-            // iOS Safari スクロールロック解除
-            // scroll-behavior:smooth を一時無効にして即時復元（有効だと 0→savedY のアニメーションが見える）
-            const pending = pendingScrollRef.current;
-            pendingScrollRef.current = null;
-            if (document.body.style.position === "fixed") {
-              const savedY = menuScrollYRef.current;
-              document.documentElement.style.scrollBehavior = 'auto';
-              document.body.style.position = "";
-              document.body.style.width = "";
-              document.body.style.top = "";
-              window.scrollTo(0, savedY); // 即時復元（アニメーションなし）
-              document.documentElement.style.scrollBehavior = '';
-            }
-            document.body.style.overflow = "";
-            document.body.style.paddingRight = "";
-            const headerEl = document.querySelector("header") as HTMLElement | null;
-            if (headerEl) headerEl.style.paddingRight = "";
-            // 保留中のスクロールターゲットがあればここでスムーズ遷移
-            if (pending) setTimeout(() => smoothScrollTo(pending), 16);
-          },
-        });
-      }
-    }
-  }, [mobileMenuOpen]);
-
   // ─── スクロールリビール ─────────────────────────────────────
   useEffect(() => {
     const targets = Array.from(document.querySelectorAll("[data-reveal]")) as HTMLElement[];
@@ -468,116 +269,6 @@ export default function Page() {
     return () => observer.disconnect();
   }, []);
 
-  // ─── About セクション：縦線→テキスト シーケンシャルアニメーション ───
-  useEffect(() => {
-    if (!about.content) return; // CMS未ロード時はスキップ
-
-    const lineEl = aboutLineRef.current;
-    const textEl = aboutTextRef.current;
-    if (!lineEl || !textEl) return;
-
-    // observer は一度だけ起動
-    if (aboutObservedRef.current) return;
-    aboutObservedRef.current = true;
-
-    gsap.set(lineEl, { scaleY: 0, transformOrigin: "top center" });
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          observer.unobserve(entry.target);
-          const paras = Array.from(textEl.querySelectorAll("[data-about-line]")) as HTMLElement[];
-          gsap.to(lineEl, { scaleY: 1, duration: 0.9, ease: "power3.inOut" });
-          if (paras.length > 0) {
-            gsap.fromTo(paras,
-              { opacity: 0, y: 10 },
-              {
-                opacity: 1, y: 0,
-                duration: 0.5,
-                stagger: { each: 0.07, ease: "power2.in" },
-                ease: "power3.out",
-                delay: 0.5,
-              }
-            );
-          }
-        });
-      },
-      { threshold: 0.15, rootMargin: "0px 0px -22% 0px" }
-    );
-
-    observer.observe(textEl);
-    return () => observer.disconnect();
-  }, [about.content]);
-
-  // ─── ギャラリーグリッド cascade reveal ───
-  useEffect(() => {
-    const items = galleryItemRefs.current.filter((el): el is HTMLDivElement => el !== null);
-    const container = galleryGridRef.current;
-    if (items.length === 0 || !container) return;
-
-    const isMobile = !window.matchMedia("(hover: hover)").matches;
-
-    if (isMobile) {
-      // SP：軽量フェードのみ
-      items.forEach(item => gsap.set(item, { opacity: 0 }));
-    } else {
-      items.forEach(item => gsap.set(item, { opacity: 0, clipPath: "inset(0 0 100% 0)", scale: 1.06 }));
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          observer.unobserve(entry.target);
-          if (isMobile) {
-            gsap.to(items, {
-              opacity: 1,
-              duration: 0.5,
-              stagger: { each: 0.07, from: "start" },
-              ease: "power2.out",
-            });
-          } else {
-            const tl = gsap.timeline();
-            if (items[0]) {
-              tl.to(items[0], {
-                opacity: 1, clipPath: "inset(0 0 0% 0)", scale: 1.0,
-                duration: 1.3, ease: "power3.inOut",
-                onComplete: () => { gsap.set(items[0], { clearProps: "clipPath,scale" }); },
-              });
-            }
-            if (items.length > 1) {
-              tl.to(
-                items.slice(1),
-                {
-                  opacity: 1, clipPath: "inset(0 0 0% 0)", scale: 1.0,
-                  duration: 0.95,
-                  stagger: { each: 0.08, from: "start" },
-                  ease: "power3.inOut",
-                  onComplete: () => { items.slice(1).forEach(it => gsap.set(it, { clearProps: "clipPath,scale" })); },
-                },
-                "-=0.55"
-              );
-            }
-          }
-        });
-      },
-      { threshold: 0.1, rootMargin: "0px 0px -50px 0px" }
-    );
-
-    observer.observe(container);
-
-    // すでに画面外（上）の場合は即表示
-    requestAnimationFrame(() => {
-      if (container.getBoundingClientRect().bottom < 0) {
-        observer.unobserve(container);
-        items.forEach(item => gsap.set(item, { clearProps: isMobile ? "opacity" : "opacity,clipPath,scale" }));
-      }
-    });
-
-    return () => observer.disconnect();
-  }, [galleryImages]);
-
   // ─── メニューアコーディオン行 cascade reveal（CMS読込後） ────
   useEffect(() => {
     if (menuCats.length === 0) return;
@@ -611,9 +302,15 @@ export default function Page() {
     const btn = backToTopRef.current;
     if (!btn) return;
     let visible = false;
-    const HERO_H = window.innerHeight - 64; // ヘッダー下部にAboutセクションが来た時点
+    const bar = progressRef.current!;
+    const ring = btn.querySelector("circle")!;
+    let range = 0;
     const onScroll = () => {
-      const shouldShow = window.scrollY > HERO_H;
+      if (document.body.style.position === "fixed") return;
+      const progress = range > 0 ? Math.min(1, Math.max(0, window.scrollY / range)) : 0;
+      bar.style.transform = `scaleX(${progress})`;
+      ring.style.strokeDashoffset = String(119.38 * (1 - progress));
+      const shouldShow = window.scrollY > window.innerHeight - 64;
       if (shouldShow === visible) return;
       visible = shouldShow;
       gsap.to(btn, {
@@ -625,8 +322,20 @@ export default function Page() {
         onComplete: () => { if (!shouldShow) btn.style.pointerEvents = "none"; },
       });
     };
+    const measure = () => {
+      range = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      onScroll();
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(document.body);
+    measure();
+    window.addEventListener("resize", measure);
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
   // ─── ヒーロー背景パララックス（scroll Y + mouse X） ─────────
@@ -675,15 +384,6 @@ export default function Page() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
-
-  // ─── Escape キーでメニューを閉じる ──────────────────────────
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && mobileMenuOpen) setMobileMenuOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileMenuOpen]);
 
   // ─── リッチアニメーション（ScrollTrigger + カーソル + チルト） ──
   useEffect(() => {
@@ -816,43 +516,13 @@ export default function Page() {
     };
   }, []);
 
-  const smoothScrollTo = (targetId: string) => {
-    const target = document.getElementById(targetId);
-    if (target) {
-      const top = target.getBoundingClientRect().top + window.scrollY - 64;
-      window.scrollTo({ top, behavior: "smooth" });
-    }
-  };
-
-  const toggle = (key: string) => {
-    const willOpen = openKey !== key;
-    setOpenKey(prev => prev === key ? null : key);
-    if (willOpen) {
-      setTimeout(() => {
-        const wrapper = document.querySelector(`[data-accordion-key="${key}"]`);
-        if (wrapper) {
-          const items = wrapper.querySelectorAll("[data-menu-item]");
-          gsap.fromTo(items,
-            { opacity: 0, y: 16, scale: 0.94 },
-            {
-              opacity: 1, y: 0, scale: 1,
-              duration: 0.42,
-              stagger: { amount: 0.22, from: "start" },
-              ease: "back.out(1.4)",
-              delay: 0.08,
-            }
-          );
-        }
-      }, 20);
-    }
-  };
-
   // ナビゲーション項目（CMS連動）
   const navSections = [
+    ...(news.items.length ? [{ id: "news", label: "お知らせ", en: "News" }] : []),
     { id: "about",   label: settings.aboutTitle,   en: "About"   },
     { id: "menu",    label: settings.menuTitle,     en: "Menu"    },
     { id: "staff",   label: settings.staffTitle,    en: "Staff"   },
-    { id: "gallery", label: settings.galleryTitle,  en: "Gallery" },
+    ...(galleryImages.length ? [{ id: "gallery", label: settings.galleryTitle || "ギャラリー", en: "Gallery" }] : []),
     { id: "access",  label: settings.accessTitle,   en: "Access"  },
   ];
 
@@ -877,19 +547,16 @@ export default function Page() {
 
           {/* ── ロゴ ── */}
           <a
-            ref={logoRef}
             href="/"
-            onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+            onClick={(e) => { e.preventDefault(); smoothScrollTo("hero"); }}
             className="font-serif text-white no-underline inline-flex shrink-0 cursor-pointer"
             style={{ fontSize: "1.6rem", fontWeight: 400, letterSpacing: "0.12em" }}
           >
-            {"HAIRHOLIC".split("").map((letter, i) => (
-              <span key={i} ref={el => { logoLettersRef.current[i] = el; }}>{letter}</span>
-            ))}
+            HAIRHOLIC
           </a>
 
           {/* ── デスクトップナビ（lg+） ── */}
-          <ul className="hidden lg:flex items-center gap-10 list-none m-0 p-0">
+          <ul className="hidden lg:flex items-center gap-6 xl:gap-10 list-none m-0 p-0">
             {navSections.map(({ id, en }) => (
               <li key={id}>
                 <a
@@ -904,141 +571,32 @@ export default function Page() {
             ))}
           </ul>
 
-          {/* ── 右側：ハンバーガー（モバイルのみ） ── */}
-          <div className="flex items-center gap-4">
-            {/* ハンバーガー（モバイルのみ） */}
-            <button
-              onClick={() => {
-                const willOpen = !mobileMenuOpen;
-                if (willOpen) {
-                  // useEffect（再描画後）より前に即座にスクロールロックを適用
-                  menuScrollYRef.current = window.scrollY;
-                  if (window.innerWidth < 1024) {
-                    document.body.style.top = `-${menuScrollYRef.current}px`;
-                    document.body.style.position = "fixed";
-                    document.body.style.width = "100%";
-                  }
-                  document.body.style.overflow = "hidden";
-                }
-                setMobileMenuOpen(willOpen);
-              }}
-              aria-label={mobileMenuOpen ? "メニューを閉じる" : "メニューを開く"}
-              aria-expanded={mobileMenuOpen}
-              className="hamburger-btn relative bg-transparent border-0 cursor-pointer z-[1100] lg:hidden mr-3"
-              style={{ width: "36px", height: "36px" }}
-            >
-              {/* Top line */}
-              <span
-                ref={topLineRef}
-                className="absolute block"
-                style={{
-                  width: "22px", height: "1px",
-                  background: "white",
-                  top: "13px", left: "7px",
-                  transformOrigin: "center center",
-                }}
-              />
-              {/* Bottom line */}
-              <span
-                ref={bottomLineRef}
-                className="absolute block"
-                style={{
-                  width: "22px", height: "1px",
-                  background: "white",
-                  top: "22px", left: "7px",
-                  transformOrigin: "center center",
-                }}
-              />
-            </button>
-          </div>
-
+          <button
+            type="button"
+            aria-label="メニューを開く"
+            aria-haspopup="dialog"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen(true)}
+            className="hamburger-btn grid size-11 content-center justify-items-center gap-2 cursor-pointer lg:hidden"
+          >
+            <span className="h-px w-6 bg-white" />
+            <span className="h-px w-6 bg-white" />
+          </button>
         </nav>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px]">
+          <div ref={progressRef} className="h-full origin-left bg-linear-to-r from-primary via-[#ebc887] to-[#ffe1a6] shadow-[0_0_8px_#d4af3766]"
+            style={{ transform: "scaleX(0)" }} />
+        </div>
       </header>
 
-      {/* ─── フルスクリーン メニューオーバーレイ ─────────────────── */}
-      <div
-        ref={menuOverlayRef}
-        className="fixed inset-0 z-[999] flex"
-        style={{ clipPath: "circle(0% at 95% 5%)", background: "oklch(0.13 0.005 60)", pointerEvents: "none" }}
-      >
-        {/* ── 左パネル（装飾・md以上で表示）── */}
-        <div className="hidden md:flex w-[40%] items-center justify-center border-r border-primary/10 shrink-0">
-          <span
-            className="font-serif font-light"
-            style={{
-              writingMode: "vertical-rl",
-              fontSize: "clamp(1rem, 2.5vw, 1.8rem)",
-              letterSpacing: "0.35em",
-              color: "oklch(0.78 0.12 75 / 0.07)",
-            }}
-          >
-            HAIRHOLIC
-          </span>
-        </div>
+      {mobileMenuOpen && (
+        <MobileMenu sections={navSections} onClose={id => {
+          pendingSection.current = id;
+          setMobileMenuOpen(false);
+        }} />
+      )}
 
-        {/* ── 右パネル（ナビ）── */}
-        <div className="flex-1 flex flex-col justify-center px-10 sm:px-14 md:px-16 py-24">
-          {/* ゴールド水平線 */}
-          <div
-            ref={menuGoldLineRef}
-            className="mb-10"
-            style={{
-              height: "1px",
-              background: "oklch(0.78 0.12 75 / 0.35)",
-              transformOrigin: "left center",
-              transform: "scaleX(0)",
-            }}
-          />
-
-          {/* ナビリスト */}
-          <ul className="list-none m-0 p-0 mb-10">
-            {navSections.map(({ id, label, en }, i) => (
-              <li
-                key={id}
-                ref={el => { menuNavItemsRef.current[i] = el; }}
-                className="border-b border-primary/10"
-              >
-                <a
-                  href={`#${id}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    pendingScrollRef.current = id;
-                    setMobileMenuOpen(false);
-                  }}
-                  className="menu-nav-link flex items-baseline gap-4 py-5 no-underline text-foreground"
-                >
-                  <span className="menu-nav-index font-sans text-[0.58rem] tracking-[0.2em] text-primary shrink-0">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                  <span className="menu-nav-label font-serif text-3xl font-light tracking-wider leading-none flex-1">
-                    {label}
-                  </span>
-                  <span className="font-sans text-primary text-[0.58rem] tracking-[0.3em] font-semibold uppercase opacity-60 shrink-0">
-                    {en}
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
-
-          {/* 予約ボタン */}
-          <a
-            ref={menuReserveBtnRef}
-            href="#reservation"
-            onClick={(e) => {
-              e.preventDefault();
-              pendingScrollRef.current = "reservation";
-              setMobileMenuOpen(false);
-            }}
-            className="block py-4 w-full max-w-xs text-center bg-primary text-primary-foreground no-underline text-xs font-semibold tracking-[0.2em] uppercase mx-auto"
-          >
-            ご予約はこちら
-          </a>
-        </div>
-      </div>
-
-      <main ref={mainRef}>
-
+      <main>
         {/* ─── HERO ─────────────────────────────────── */}
         <section id="hero" className="relative h-screen w-full overflow-hidden bg-background">
           {/* JS パララックス背景 */}
@@ -1137,7 +695,7 @@ export default function Page() {
             ref={scrollIconRef}
             className="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 cursor-pointer"
             style={{ zIndex: 3 }}
-            onClick={() => smoothScrollTo("about")}
+            onClick={() => smoothScrollTo(news.items.length ? "news" : "about")}
           >
             <span
               className="font-sans"
@@ -1170,45 +728,10 @@ export default function Page() {
 
         <div>
 
+          {news.items.length > 0 && <News {...news} />}
+
           {/* ── ABOUT ── */}
-          <section id="about" className="py-28 md:py-40 lg:py-52 bg-background">
-            <div className="mx-auto max-w-6xl px-6 sm:px-10 lg:px-12">
-              {/* 見出し */}
-              <div className="mb-16 md:mb-24">
-                <span className="block mb-4 text-xs tracking-[0.45em] uppercase text-primary" data-reveal>About</span>
-                <div className="w-10 h-px bg-primary mb-8" />
-                <h2 className="font-serif text-3xl md:text-4xl lg:text-5xl font-light tracking-wider text-foreground m-0 leading-[1.1]" data-reveal data-reveal-delay="0.1">
-                  {settings.aboutTitle}
-                </h2>
-              </div>
-              {/* グリッド：画像 + テキスト */}
-              <div className="grid lg:grid-cols-[5fr_7fr] gap-16 lg:gap-20 items-center">
-                {/* 画像 */}
-                <div
-                  className="overflow-hidden border border-primary/20"
-                  data-reveal data-reveal-delay="0.15"
-                >
-                  <img
-                    src={about.image?.url ? `${about.image.url}?w=800&q=80` : "https://images.unsplash.com/photo-1599351507-9efdc63de3b5?w=800&h=600&fit=crop"}
-                    alt="HAIRHOLICの店内"
-                    className="w-full block object-cover transition-transform duration-700 hover:scale-105 aspect-3/2 lg:aspect-4/3"
-                    onError={(e) => {
-                      const img = e.currentTarget;
-                      img.style.display = "none";
-                      if (img.parentElement) img.parentElement.style.background = "oklch(0.22 0.005 60)";
-                    }}
-                  />
-                </div>
-                {/* テキスト */}
-                <div ref={aboutTextRef} className="relative pl-8 md:pl-10">
-                  <div ref={aboutLineRef} className="absolute left-0 top-0 w-px h-full bg-primary/40" />
-                  <div className="flex flex-col gap-6">
-                    {renderAboutContent(about.content)}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
+          <AboutMotion about={about} title={settings.aboutTitle} />
 
           {/* ── セクション区切り ── */}
           <div className="section-divider w-full flex justify-center py-3">
@@ -1227,74 +750,65 @@ export default function Page() {
                 </h2>
               </div>
               {/* アコーディオン */}
-              <div className="flex flex-col gap-2.5">
+              <div ref={menuListRef} className="border-b border-foreground/20">
                 {menuCats.map((category) => {
                   const key = category.categoryKey;
                   const isOpen = openKey === key;
                   return (
                     <div
                       key={category.id}
-                      data-menu-row
-                      className="overflow-hidden transition-colors duration-300"
-                      style={{
-                        background: "oklch(0.17 0.005 60)",
-                        border: `1px solid ${isOpen ? "oklch(0.78 0.12 75)" : "oklch(0.28 0.01 60)"}`,
-                      }}
+                      data-menu-row={key}
+                      className={`relative border-t transition-colors duration-300 ${isOpen ? "border-primary/70" : "border-foreground/20"}`}
                     >
+                      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-px h-px overflow-hidden">
+                        <div data-menu-light className="h-full w-1/4 bg-linear-to-r from-transparent via-[#ffe6a3] to-transparent opacity-0" />
+                      </div>
                       <button
-                        onClick={() => toggle(key)}
-                        className="w-full flex justify-between items-center px-6 py-5 bg-transparent border-0 cursor-pointer transition-colors duration-300"
-                        style={{ color: isOpen ? "oklch(0.78 0.12 75)" : "oklch(0.93 0.01 80)" }}
+                        onClick={() => setOpenKey(prev => prev === key ? null : key)}
+                        aria-expanded={isOpen}
+                        className="w-full flex justify-between items-center gap-4 py-7 md:py-9 text-left cursor-pointer text-foreground hover:text-primary aria-expanded:text-primary transition-colors duration-300"
                       >
-                        <span className="font-serif text-lg font-light tracking-[0.15em]">
-                          {category.categoryTitle}
+                        <span className="font-sans text-lg md:text-xl font-normal tracking-[0.08em]">
+                          {category.categoryTitle.trim()}
                         </span>
-                        <svg width="18" height="18" viewBox="0 0 20 20" fill="none"
-                          className="shrink-0 transition-transform duration-300"
-                          style={{ transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }}
-                        >
-                          <path d="M5 7.5L10 12.5L15 7.5" stroke={isOpen ? "oklch(0.78 0.12 75)" : "oklch(0.60 0.02 70)"} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" className="shrink-0 text-primary">
+                          <path d="M2 10H18" />
+                          <path d="M10 2V18" className="origin-center" />
                         </svg>
                       </button>
-                      <div className="mx-6 h-px bg-border" style={{ opacity: isOpen ? 1 : 0, transition: isOpen ? "opacity 0.25s ease 0.1s" : "opacity 0.15s ease" }} />
-                      <div style={{
-                        display: "grid",
-                        gridTemplateRows: isOpen ? "1fr" : "0fr",
-                        transition: isOpen ? "grid-template-rows 0.4s cubic-bezier(0.4,0,0.2,1)" : "grid-template-rows 0.3s cubic-bezier(0.4,0,0.6,1)",
-                      }}>
-                        <div style={{ minHeight: 0, overflow: "hidden", opacity: isOpen ? 1 : 0, transition: isOpen ? "opacity 0.3s ease 0.1s" : "opacity 0.15s ease" }}>
-                          <div data-accordion-key={key} className="px-6 pt-5 pb-6 max-w-3xl">
-                            <div className="flex flex-col gap-5">
-                              {category.items.map((item, itemIdx) => (
-                                <div
-                                  key={item.fieldId ?? `${category.id}-item-${itemIdx}`}
-                                  data-menu-item
-                                  className="border-b border-border pb-5 transition-colors duration-200 hover:border-primary/50"
-                                >
-                                  <div className="flex items-baseline gap-3">
-                                    <span className="text-sm md:text-base text-foreground leading-relaxed max-w-[55%] md:max-w-[65%]">
-                                      {item.title.split('+').map((part, j, arr) => (
-                                        <span key={j}>
-                                          {part.trim()}
-                                          {j < arr.length - 1 && (
-                                            <span className="text-primary/50 mx-1">/</span>
-                                          )}
-                                        </span>
-                                      ))}
+                      <div data-menu-panel inert={!isOpen} aria-hidden={!isOpen} className="h-0 overflow-hidden">
+                        <div className="pt-1 pb-9 md:pb-12">
+                          <div className="flex flex-col gap-6 md:gap-8">
+                            {category.items.map((item, itemIdx) => (
+                              <div
+                                key={item.fieldId ?? `${category.id}-item-${itemIdx}`}
+                                data-menu-item
+                              >
+                                <div className="flex items-baseline justify-between gap-4">
+                                  <span data-title className="text-sm md:text-base tracking-wide text-foreground leading-relaxed break-words min-w-0">
+                                    {item.title.split('+').map((part, j, arr) => (
+                                      <span key={j}>
+                                        {part.trim()}
+                                        {j < arr.length - 1 && (
+                                          <span className="text-primary/50 mx-1">/</span>
+                                        )}
+                                      </span>
+                                    ))}
+                                  </span>
+                                  <span data-price className="flex w-[9ch] shrink-0 items-baseline gap-1 font-sans text-base md:text-lg font-medium leading-relaxed lining-nums tabular-nums tracking-normal text-primary">
+                                    {/^[¥￥]/.test(item.price.trim()) && <span>¥</span>}
+                                    <span className="min-w-0 flex-1 text-left [overflow-wrap:anywhere]">
+                                      {item.price.trim().replace(/^[¥￥]\s*/, "")}
                                     </span>
-                                    <span className="flex-1 border-b border-dotted border-border/40 mb-1 min-w-8" />
-                                    <span className="text-primary whitespace-nowrap shrink-0" style={{ fontFamily: "var(--font-cormorant), serif", fontSize: "1.05rem", fontWeight: 400, letterSpacing: "0.03em" }}>
-                                      {item.price}
-                                    </span>
-                                  </div>
-                                  {item.comment && (
-                                    <span className="text-xs text-muted-foreground block mt-2 leading-relaxed">
-                                      {item.comment}
-                                    </span>
-                                  )}
+                                  </span>
                                 </div>
-                              ))}
-                            </div>
+                                {item.comment && (
+                                  <span data-comment className="text-xs md:text-sm text-foreground/65 block mt-1.5 leading-relaxed">
+                                    {item.comment}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -1302,8 +816,15 @@ export default function Page() {
                   );
                 })}
               </div>
-              <RankingCarousel courses={courses} />
               <p className="text-xs text-muted-foreground text-center mt-10">※ 料金はすべて税込表示です。</p>
+              {courses.length > 0 && (
+                <section aria-labelledby="recommend-title" className="mt-14 md:mt-20">
+                  <h3 id="recommend-title" className="mb-6 font-sans text-lg md:text-xl font-normal tracking-[0.08em] text-primary">
+                    おすすめ
+                  </h3>
+                  <RankingCarousel courses={courses} onReserve={() => smoothScrollTo("reservation")} />
+                </section>
+              )}
             </div>
           </section>
 
@@ -1331,94 +852,9 @@ export default function Page() {
             <div className="section-divider-line h-px bg-primary/30" style={{ width: 0 }} />
           </div>
 
-          {/* ── GALLERY ── */}
-          <section id="gallery" className="py-28 md:py-36 bg-secondary">
-            <div className="mx-auto max-w-6xl px-6">
-              <div className="mb-16">
-                <p className="mb-3 text-xs tracking-[0.4em] uppercase text-primary" data-reveal>Gallery</p>
-                <div className="w-12 h-px bg-primary mb-6" />
-                <h2 className="font-serif text-2xl md:text-3xl lg:text-4xl font-light tracking-wider text-foreground text-balance m-0" data-reveal data-reveal-delay="0.1">
-                  {settings.galleryTitle}
-                </h2>
-              </div>
-              <style>{`
-                .gallery-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 48px; }
-                .gallery-item { aspect-ratio: 1; overflow: hidden; background: oklch(0.20 0.005 60); cursor: pointer; position: relative; }
-                @media (min-width: 640px) { .gallery-grid { grid-template-columns: repeat(3, 1fr); } }
-                @media (min-width: 1024px) {
-                  .gallery-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-                  .gallery-item { aspect-ratio: 1; }
-                  .gallery-item:nth-child(1) { grid-column: 1 / 3; grid-row: 1 / 3; aspect-ratio: unset; }
-                }
-              `}</style>
-              <div ref={galleryGridRef} className="gallery-grid">
-                {galleryImages.map((src, i) => (
-                  <div
-                    key={i}
-                    ref={el => { galleryItemRefs.current[i] = el; }}
-                    className="gallery-item"
-                    onMouseEnter={e => {
-                      if (!window.matchMedia('(hover: hover)').matches) return;
-                      const el = e.currentTarget;
-                      const img = el.querySelector("img") as HTMLElement | null;
-                      if (img) gsap.to(img, { scale: 1.05, duration: 0.7, ease: "power2.out" });
-                      const ov = el.querySelector("[data-gallery-overlay]") as HTMLElement | null;
-                      if (ov) gsap.to(ov, { opacity: 1, duration: 0.5 });
-                    }}
-                    onMouseLeave={e => {
-                      if (!window.matchMedia('(hover: hover)').matches) return;
-                      const el = e.currentTarget;
-                      const img = el.querySelector("img") as HTMLElement | null;
-                      if (img) gsap.to(img, { scale: 1, duration: 0.7, ease: "power2.out" });
-                      const ov = el.querySelector("[data-gallery-overlay]") as HTMLElement | null;
-                      if (ov) gsap.to(ov, { opacity: 0, duration: 0.5 });
-                    }}
-                  >
-                    <img
-                      src={src}
-                      alt={`ギャラリー ${i + 1}`}
-                      className="w-full h-full object-cover block"
-                      onError={e => {
-                        const img = e.currentTarget;
-                        img.style.display = "none";
-                        if (img.parentElement) img.parentElement.style.background = "oklch(0.22 0.005 60)";
-                      }}
-                    />
-                    <div className="absolute bottom-0 left-0 right-0 h-1/2 pointer-events-none"
-                      style={{ background: "linear-gradient(to top, rgba(0,0,0,0.45), transparent)" }} />
-                    <div data-gallery-overlay className="absolute inset-0 bg-background/30 opacity-0 pointer-events-none flex items-center justify-center">
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-foreground/80">
-                        <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                        <circle cx="12" cy="12" r="4" />
-                        <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-                      </svg>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="text-center">
-                <a
-                  href="https://www.instagram.com/hairholic_nagasaki"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2.5 border border-border text-muted-foreground no-underline text-xs font-sans tracking-[0.2em] uppercase transition-colors duration-300 hover:border-primary hover:text-primary px-8 py-3"
-                  data-reveal
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                    <circle cx="12" cy="12" r="4" />
-                    <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-                  </svg>
-                  Instagram で最新情報をチェック
-                </a>
-              </div>
-            </div>
-          </section>
-
-          {/* ── セクション区切り ── */}
-          <div className="section-divider w-full flex justify-center py-3">
-            <div className="section-divider-line h-px bg-primary/30" style={{ width: 0 }} />
-          </div>
+          {galleryImages.length > 0 && (
+            <Gallery images={galleryImages} title={settings.galleryTitle} onFailure={discardImage} />
+          )}
 
           {/* ── ACCESS ── */}
           <section id="access" className="py-28 md:py-36 bg-background">
@@ -1602,12 +1038,12 @@ export default function Page() {
       </section>
 
       {/* ─── FloatingReserveButton ───────────────────── */}
-      <FloatingReserveButton />
+      <FloatingReserveButton onReserve={() => smoothScrollTo("reservation")} />
 
       {/* ─── トップへ戻るボタン ───────────────────────── */}
       <button
         ref={backToTopRef}
-        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        onClick={() => smoothScrollTo("hero")}
         aria-label="トップへ戻る"
         className="fixed bottom-20 right-6 z-900 w-11 h-11 flex items-center justify-center border border-primary/50 bg-background/85 backdrop-blur-sm cursor-pointer transition-colors duration-200 hover:bg-primary/15 hover:border-primary"
         style={{ opacity: 0, pointerEvents: "none" }}
@@ -1628,7 +1064,7 @@ export default function Page() {
           {/* ── ロゴ ── */}
           <a
             href="/"
-            onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+            onClick={(e) => { e.preventDefault(); smoothScrollTo("hero"); }}
             className="font-serif text-foreground no-underline cursor-pointer"
             style={{ fontSize: "clamp(2rem, 6vw, 3.2rem)", fontWeight: 300, letterSpacing: "0.18em" }}
           >
