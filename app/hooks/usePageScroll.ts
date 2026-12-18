@@ -15,11 +15,12 @@ export function usePageScroll(header: RefObject<HTMLElement | null>) {
       dispose = undefined;
       if (motion.matches) return;
 
+      const touch = matchMedia("(pointer: coarse)").matches;
       let gesture: "vertical" | "horizontal" | "pinch" | undefined;
       const lenis = new Lenis({
         lerp: 0.14,
-        syncTouch: true,
-        // 指の移動には等倍で追従し、離した後の慣性だけを調整する。
+        // スマホの慣性と減速はブラウザに任せる。
+        syncTouch: !touch,
         touchMultiplier: 1,
         touchInertiaExponent: 1.35,
         syncTouchLerp: 0.12,
@@ -54,7 +55,8 @@ export function usePageScroll(header: RefObject<HTMLElement | null>) {
       syncLock();
 
       const tick = (time: number) => lenis.raf(time * 1000);
-      lenis.on("scroll", () => ScrollTrigger.update());
+      // 通常のタッチスクロールは ScrollTrigger 自身のリスナーで更新される。
+      if (!touch) lenis.on("scroll", () => ScrollTrigger.update());
       gsap.ticker.add(tick);
       dispose = () => {
         observer.disconnect();
@@ -86,7 +88,7 @@ export function usePageScroll(header: RefObject<HTMLElement | null>) {
     const touch = matchMedia("(pointer: coarse)").matches;
     lenis.scrollTo(top, {
       duration: touch
-        ? Math.min(1.1, 0.32 + Math.sqrt(distance) * 0.014)
+        ? Math.min(0.82, 0.24 + Math.sqrt(distance) * 0.011)
         : Math.min(1.12, 0.32 + Math.sqrt(distance) * 0.014),
       easing: touch ? t => 1 - (1 - t) ** 3 : t => 1 - (1 - t) ** 4,
     });
