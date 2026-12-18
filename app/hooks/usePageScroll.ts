@@ -19,9 +19,10 @@ export function usePageScroll(header: RefObject<HTMLElement | null>) {
       const lenis = new Lenis({
         lerp: 0.14,
         syncTouch: true,
-        touchMultiplier: 0.85,
+        // 指の移動には等倍で追従し、離した後の慣性だけを調整する。
+        touchMultiplier: 1,
         touchInertiaExponent: 1.35,
-        syncTouchLerp: 0.085,
+        syncTouchLerp: 0.12,
         prevent: node => node.tagName === "DIALOG",
         virtualScroll: ({ event, deltaX, deltaY }) => {
           if (event.defaultPrevented) return false;
@@ -85,9 +86,9 @@ export function usePageScroll(header: RefObject<HTMLElement | null>) {
     const touch = matchMedia("(pointer: coarse)").matches;
     lenis.scrollTo(top, {
       duration: touch
-        ? Math.min(1.65, 0.48 + Math.sqrt(distance) * 0.02)
+        ? Math.min(1.1, 0.32 + Math.sqrt(distance) * 0.014)
         : Math.min(1.12, 0.32 + Math.sqrt(distance) * 0.014),
-      easing: touch ? t => t * t * (3 - 2 * t) : t => 1 - (1 - t) ** 4,
+      easing: touch ? t => 1 - (1 - t) ** 3 : t => 1 - (1 - t) ** 4,
     });
   }, [header]);
 }
