@@ -126,7 +126,13 @@ function CategoryFilters({ value, select }: { value: string; select: (value: str
   const line = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const active = group.current!.querySelector<HTMLButtonElement>('[aria-pressed="true"]')!;
-    const place = () => gsap.set(line.current, { x: active.offsetLeft, y: active.offsetTop + active.offsetHeight - 2, width: active.offsetWidth });
+    const place = () => {
+      const strip = group.current!;
+      gsap.set(line.current, { x: active.offsetLeft, y: active.offsetTop + active.offsetHeight - 2, width: active.offsetWidth });
+      if (active.offsetLeft < strip.scrollLeft || active.offsetLeft + active.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+        strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+      }
+    };
     const observer = new ResizeObserver(place);
     observer.observe(group.current!);
     observer.observe(active);
@@ -164,7 +170,11 @@ function Archive({ feed, initial, close }: { feed: Feed; initial: Notice | null;
   const [attempt, setAttempt] = useState(0);
   const direction = useRef(0);
   const leaving = useRef<gsap.core.Tween | null>(null);
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const swipe = useRef<{
+    x: number; y: number; pager: boolean; list: HTMLUListElement;
+    dragging: boolean; reduced: boolean; width: number;
+  } | null>(null);
+  const suppressClick = useRef(false);
   const byCategory = category ? index.filter(item => item.category === category) : index;
   const months = [...new Set(byCategory.map(monthOf))];
   const matches = month ? byCategory.filter(item => monthOf(item) === month) : byCategory;
@@ -182,11 +192,28 @@ function Archive({ feed, initial, close }: { feed: Feed; initial: Notice | null;
     return () => controller.abort();
   }, [article, attempt]);
 
-  function navigate(next: number, filter = category, yearMonth = month) {
+  function canSwipe(pager: boolean, step: number) {
+    return pager
+      ? page + step >= 1 && page + step <= Math.ceil(matches.length / PAGE_SIZE)
+      : categories[categories.indexOf(category) + step] !== undefined;
+  }
+
+  function resetSwipe() {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start?.dragging || start.reduced) return;
+    gsap.to(start.list, {
+      x: 0, duration: 0.32, ease: "power3.out", overwrite: true, clearProps: "transform",
+    });
+  }
+
+  function navigate(next: number, filter = category, yearMonth = month, dragged = false) {
     if (leaving.current || loading || next < 1 || next > Math.max(1, Math.ceil(matches.length / PAGE_SIZE))) return;
     const filtering = filter !== category || yearMonth !== month;
     if (!filtering && page === next) return;
-    const sign = filtering ? 0 : Math.sign(next - page);
+    const sign = filter !== category
+      ? Math.sign(categories.indexOf(filter) - categories.indexOf(category))
+      : filtering ? 0 : Math.sign(next - page);
     const area = viewport.current!;
     const list = area.querySelector("ul");
     const commit = () => {
@@ -200,7 +227,9 @@ function Archive({ feed, initial, close }: { feed: Feed; initial: Notice | null;
     };
     if (!list || matchMedia("(prefers-reduced-motion: reduce)").matches) return commit();
     leaving.current = gsap.to(list, {
-      opacity: 0, x: -sign * 28, duration: 0.15, ease: "power2.in", onComplete: commit,
+      opacity: 0, x: -sign * (dragged ? area.clientWidth : 28),
+      duration: dragged ? 0.22 : 0.15, ease: dragged ? "power2.out" : "power2.in",
+      overwrite: true, onComplete: commit,
     });
   }
 
@@ -254,6 +283,58 @@ function Archive({ feed, initial, close }: { feed: Feed; initial: Notice | null;
 
   return (
     <dialog ref={dialog} aria-labelledby="archive-title" data-lenis-prevent
+      onClickCapture={e => {
+        if (suppressClick.current && e.detail) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onPointerDown={() => { suppressClick.current = false; }}
+      onTouchStart={e => {
+        resetSwipe();
+        const target = e.target as Element;
+        const list = viewport.current?.querySelector("ul");
+        if (!list || article || loading || leaving.current || e.touches.length !== 1 || target.closest("select") || (window.visualViewport?.scale ?? 1) > 1) return;
+        const pager = !!target.closest("nav");
+        const tabs = target.closest<HTMLElement>('[role="group"]');
+        if (tabs && tabs.scrollWidth > tabs.clientWidth) return;
+        if (!pager && !tabs && !viewport.current?.contains(target)) return;
+        const t = e.touches[0];
+        swipe.current = {
+          x: t.clientX, y: t.clientY, pager, list, width: list.clientWidth,
+          dragging: false, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        };
+      }}
+      onTouchMove={e => {
+        const start = swipe.current;
+        if (!start) return;
+        const t = e.touches[0];
+        const dx = t.clientX - start.x;
+        const dy = Math.abs(t.clientY - start.y);
+        if (!start.dragging) {
+          if (Math.max(Math.abs(dx), dy) < 8) return;
+          if (Math.abs(dx) < dy * 1.4) return resetSwipe();
+          start.dragging = true;
+          suppressClick.current = true;
+          gsap.killTweensOf(start.list);
+        }
+        if (start.reduced) return;
+        const step = -Math.sign(dx);
+        gsap.set(start.list, { x: canSwipe(start.pager, step) ? dx : dx * 0.16 });
+      }}
+      onTouchCancel={resetSwipe}
+      onTouchEnd={e => {
+        const start = swipe.current;
+        if (!start?.dragging || article) return resetSwipe();
+        const dx = e.changedTouches[0].clientX - start.x;
+        if (Math.abs(dx) < Math.min(88, Math.max(42, start.width * 0.18))) return resetSwipe();
+        const step = -Math.sign(dx);
+        const next = categories[categories.indexOf(category) + step];
+        if (!canSwipe(start.pager, step)) return resetSwipe();
+        swipe.current = null;
+        if (start.pager) navigate(page + step, category, month, true);
+        else navigate(1, next, "", true);
+      }}
       onCancel={e => { e.preventDefault(); close(); }}
       onClick={e => { if (e.target === e.currentTarget) close(); }}
       className="m-auto w-full max-w-none max-h-none bg-background text-foreground backdrop:bg-black/75 backdrop:backdrop-blur-sm md:max-w-3xl">
@@ -272,19 +353,7 @@ function Archive({ feed, initial, close }: { feed: Feed; initial: Notice | null;
           if (value !== category) navigate(1, value, "");
         }} />}
         <div ref={viewport} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-6 md:px-12 pb-6"
-          onTouchStart={e => {
-            const t = e.touches[0];
-            swipe.current = !article && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
-          }}
-          onTouchCancel={() => { swipe.current = null; }}
-          onTouchEnd={e => {
-            const start = swipe.current;
-            swipe.current = null;
-            if (!start || article) return;
-            const dx = e.changedTouches[0].clientX - start.x;
-            const dy = e.changedTouches[0].clientY - start.y;
-            if (Math.abs(dx) > Math.max(55, Math.abs(dy) * 1.6)) navigate(page - Math.sign(dx));
-          }}>
+          style={{ touchAction: article ? "auto" : "pan-y pinch-zoom" }}>
           {article ? (
             <article className="border-t border-primary/30 pt-6">
               {!article.richBody && !article.body ? (
